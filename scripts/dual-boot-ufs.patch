@@ -1,0 +1,55 @@
+--- a/RootLayout.h
++++ b/RootLayout.h
+@@ -6,3 +6,3 @@
+   char name[32];
+-  uint64_t offset;   // bytes from the start of the userdata partition
++  uint64_t offset;   // bytes from the start of the unixnu partition
+   uint64_t size;     // bytes
+@@ -58,3 +58,3 @@
+ 
+-// Find the partition named "userdata" in LUN 0's primary GPT (4096-byte sectors), then read the
++// Find the partition named "unixnu" in LUN 0's primary GPT (4096-byte sectors), then read the
+ // manifest at its first block. Read-only. Returns false only if the GPT itself is unusable.
+@@ -107,3 +107,3 @@
+   }
+-  static const char wanted[] = "userdata";
++  static const char wanted[] = "unixnu";
+   bool found = false;
+@@ -133,3 +133,3 @@
+       if (found) {
+-        *why = "duplicate userdata partition";
++        *why = "duplicate unixnu partition";
+         return false;
+@@ -142,3 +142,3 @@
+   if (!found || layout->userdataLast < layout->userdataFirst) {
+-    *why = "no userdata partition";
++    *why = "no unixnu partition";
+     return false;
+@@ -150,3 +150,3 @@
+   if (hostRead4k (0, layout->userdataFirst, 1, gScratch) != kIOReturnSuccess) {
+-    *why = "userdata first block read";
++    *why = "unixnu first block read";
+     return false;
+--- a/tests/RootLayout.cpp
++++ b/tests/RootLayout.cpp
+@@ -41,3 +41,3 @@
+   entries[0]=1; entries[16]=2;put64(entries+32,8);put64(entries+40,506);
+-  for(unsigned i=0;i<8;++i)entries[56+2*i]="userdata"[i];
++  for(unsigned i=0;i<6;++i)entries[56+2*i]="unixnu"[i];
+   memcpy(manifest,"SHNGROOT",8);put32(manifest+8,1);put32(manifest+12,2);put64(manifest+16,65536);
+@@ -58,2 +58,15 @@
+   expect([]{},true,0);
++  // Reject Android-only disks and longer names with the same prefix.
++  expect([]{
++    for(unsigned i=0;i<8;++i) entries[56+2*i]="userdata"[i];
++  },false,0);
++  expect([]{ entries[56+2*6]='x'; },false,0);
++  // Place Android first and the dedicated macOS partition second.
++  expect([]{
++    memcpy(entries+128,entries,128);
++    put64(entries+32,6);
++    put64(entries+40,7);
++    entries[16]=3;
++    for(unsigned i=0;i<8;++i) entries[56+2*i]="userdata"[i];
++  },true,0);
+   expect([]{header[16]^=1;},false,0,false);

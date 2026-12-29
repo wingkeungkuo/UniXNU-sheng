@@ -1,3 +1,6 @@
+> **Experimental dual boot for sheng 8 GB.** Use the package workflow on dual-boot-sheng only.
+> Android owns userdata. Keep it intact. Hardware boot validation is pending.
+
 # UniXNU sheng
 
 [中文](README.zh-CN.md)
@@ -50,7 +53,7 @@ Dedicated cursor and CPU video writeback support depend on the GOP frontend.
 
 ### 1. Fork and Select Release
 
-Fork [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng). Run CI from the latest Release tag or `main`.
+Fork [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng). Select dual-boot-sheng for this experimental build.
 
 > **Note**: [configs/companion-pins.toml](configs/companion-pins.toml) pins `UniXNU`, `NativeMetal`, and `uefi-sheng` automatically, so leave `unixnu_ref` and `nativemetal_ref` empty.
 
@@ -64,33 +67,11 @@ Fork [UniXNU/UniXNU-sheng](https://github.com/UniXNU/UniXNU-sheng). Run CI from 
 
 - **Apple Music FairPlay (optional)**: Works via `MusicBridge` (EME) out of the box. For native FairPlay, extract `libCoreFP.so`, `libFPDIFor3P.so`, `libCoreADI.so`, `libCoreLSKD.so`, and `libstoreapi.so` from an `arm64-v8a` Android Apple Music APK to `/private/var/db/unixnu-corefp/lib/` on the tablet and reload `org.unixnu.corefp-helper`.
 
-### 4. Official Apple IPSW and Root Image (First Install)
+### Dual-boot build
 
-1. Download Apple's `UniversalMac_27.3_26C5035r_Restore.ipsw` (URL in `UniXNU/profiles/os/macos-27.3-26C5035r/profile.toml`).
-2. Partition per the [dual-system guide](https://unixnu.com/porting/dual-system-partition) (or dedicate `userdata`).
-3. Check out `UniXNU` at the commit pinned in `configs/companion-pins.toml` and build `userdata-root.img`:
+Select the dual-boot-sheng branch in Actions, package. Use macos, 16k, 8gb and 44 GiB Data for a planned 64 GiB unixnu partition. Leave companion refs at their pinned defaults. The workflow applies scripts/dual-boot-ufs.patch to the pinned driver and runs its host tests before packaging. Other workflows and plain source checkouts do not include this patch.
 
-```sh
-./unixnu build userdata -D ../UniXNU-sheng --os macos-27 --ipsw /path/to/UniversalMac_27.3_26C5035r_Restore.ipsw --dry-run
-./unixnu build userdata -D ../UniXNU-sheng --os macos-27 --ipsw /path/to/UniversalMac_27.3_26C5035r_Restore.ipsw
-```
-
-### 5. Run CI
-
-In your fork: **Actions -> `package` -> Run workflow**, pick the latest Release tag or `main`, leave `unixnu_ref` and `nativemetal_ref` empty (pinned automatically by `configs/companion-pins.toml`), and set `os=macos`, `page_size=16k`, `ram` (`8gb`/`12gb`/`16gb`/`all`), `init_data=true`, and `data_size_gib` if needed. Download `images-macos-16k-*` (and optionally back up `installation-seed-macos-16k`).
-
-### 6. Flash (Match RAM SKU)
-
-```sh
-# First install: flash root image
-fastboot flash userdata out/sheng/macos-27.3-26C5035r/sheng_macos/userdata/userdata-root.img
-fastboot reboot bootloader
-
-# Pick boot-8gb.img / boot-12gb.img / boot-16gb.img matching your RAM SKU
-fastboot boot boot-8gb.img
-# Or flash active slot (boot_a / boot_b)
-fastboot flash boot_a boot-8gb.img
-```
+A successful build only produces a candidate boot image. Validate the actual GPT, recovery support, root image size, storage writes and Android recovery path before any device operation. The upstream image builder can still print a userdata flash command. Never run it on a dual-boot device.
 
 ## Record and License
 
