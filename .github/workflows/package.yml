@@ -38,9 +38,9 @@ on:
         type: boolean
         default: true
       data_size_gib:
-        description: "Data size in GiB for the 64 GiB unixnu partition (use 44)"
+        description: "Data size in GiB for the 162 GiB unixnu partition (use 140)"
         type: string
-        default: "44"
+        default: "140"
       unique_chip_id:
         description: "Optional 8-hex-digit platform seed (empty: secret UNIXNU_UNIQUE_CHIP_ID, else default 00000001)"
         type: string
@@ -82,7 +82,7 @@ jobs:
           PAGE: ${{ inputs.page_size }}
         run: |
           set -eu
-          test "$PROFILE/$PAGE/$RAM/$DATA_GIB" = macos/16k/8gb/44
+          test "$PROFILE/$PAGE/$RAM/$DATA_GIB" = macos/16k/12gb/140
           test "$(git rev-parse HEAD)" = d9cdb02ce0f9a601224612cbbc791dc71c101801
           git apply --check ../../scripts/dual-boot-ufs.patch
           git apply ../../scripts/dual-boot-ufs.patch
@@ -295,7 +295,7 @@ jobs:
           seed = sys.argv[1].lower()
           with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
               out.write('seed=' + seed + '\n')
-              out.write('key=dual-unixnu-44-v1-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
+              out.write('key=dual-unixnu-140-v1-' + hashlib.sha256(seed.encode()).hexdigest()[:16] + '\n')
           PY
 
       - uses: actions/cache@v4
@@ -393,7 +393,7 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: dual-unixnu-images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          name: dual-unixnu-162g-images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
           retention-days: 1
           if-no-files-found: error
           path: |
