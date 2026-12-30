@@ -194,7 +194,7 @@ jobs:
         working-directory: device
         run: |
           set -euo pipefail
-          PATCH="patches/0001-ath12k-awdl-cross5g-beacon-breath.patch"
+          PATCH="$GITHUB_WORKSPACE/device/patches/0001-ath12k-awdl-cross5g-beacon-breath.patch"
           git -C drivers/Ath12kWifi apply --check "$PATCH"
           git -C drivers/Ath12kWifi apply "$PATCH"
           echo "Applied $PATCH"
