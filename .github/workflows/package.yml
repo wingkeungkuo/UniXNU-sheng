@@ -190,6 +190,15 @@ jobs:
           path: uefi-sheng
           submodules: false
 
+      - name: apply AirDrop AWDL cross-5GHz fix
+        working-directory: device
+        run: |
+          set -euo pipefail
+          PATCH="patches/0001-ath12k-awdl-cross5g-beacon-breath.patch"
+          git -C drivers/Ath12kWifi apply --check "$PATCH"
+          git -C drivers/Ath12kWifi apply "$PATCH"
+          echo "Applied $PATCH"
+
       - name: select Xcode
         run: |
           XCODE_DEV=""
@@ -375,8 +384,8 @@ jobs:
       - name: images
         uses: actions/upload-artifact@v4
         with:
-          name: images-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
-          retention-days: 1
+          name: images-airdrop-rootfix-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          retention-days: 7
           if-no-files-found: error
           path: |
             ${{ steps.refs.outputs.work_dir }}/boot/boot*.img
