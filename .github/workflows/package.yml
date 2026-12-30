@@ -392,3 +392,54 @@ jobs:
             ${{ steps.refs.outputs.work_dir }}/payload/payload.img
             ${{ steps.refs.outputs.work_dir }}/kernel/kernel.macho
             ${{ steps.refs.outputs.work_dir }}/package.manifest.json
+
+      - uses: actions/checkout@v4
+        with:
+          repository: Scholar-XiHui/Sheng-XNU-DualBooter
+          ref: 38918acb5ca202aec06f3e4729b15e123e58cd20
+          path: dualboot
+
+      - name: prepare matched HyperOS CN303 boot image
+        run: |
+          set -euo pipefail
+          mkdir -p dualboot-inputs
+          curl -fL --retry 5 -o dualboot-inputs/stock-boot.img.gz \
+            "https://raw.githubusercontent.com/Scholar-XiHui/Sheng-XNU-DualBooter/38918acb5ca202aec06f3e4729b15e123e58cd20/inputs/stock-boot.img.gz"
+          gzip -dc dualboot-inputs/stock-boot.img.gz > dualboot-inputs/stock-boot.img
+          echo "4156a2369f78bc5df61b6a521b07a508dedf20d5e63c207d30986ae37df3eaea  dualboot-inputs/stock-boot.img" | shasum -a 256 -c -
+
+      - name: wrap boot image with DualBooter
+        env:
+          WORK_DIR: ${{ steps.refs.outputs.work_dir }}
+        run: |
+          set -euo pipefail
+          LLVM_PREFIX="$(brew --prefix llvm)"
+          make -C dualboot selector \
+            LLVM_BIN="$LLVM_PREFIX/bin" \
+            AARCH64_CC="$LLVM_PREFIX/bin/clang"
+          python3 dualboot/tools/build_dualboot_images.py \
+            --boot-dir "$WORK_DIR/boot" \
+            --stock-boot dualboot-inputs/stock-boot.img \
+            --selector dualboot/firmware/selector/build/selector.bin \
+            --output-dir dualboot-images
+          test -f dualboot-images/boot-dualboot-12gb.img
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          out = pathlib.Path('dualboot-images')
+          img = out / 'boot-dualboot-12gb.img'
+          report = json.loads((out / 'dualboot-build.json').read_text())
+          assert img.is_file() and img.stat().st_size <= 100663296
+          digest = hashlib.sha256(img.read_bytes()).hexdigest()
+          print('DUALBOOT_SHA256', digest)
+          print('DUALBOOT_BYTES', img.stat().st_size)
+          (out / 'READY_SHA256SUMS.txt').write_text(
+              f'{digest}  boot-dualboot-12gb.img\n', encoding='utf-8')
+          PY
+
+      - name: dual-boot images
+        uses: actions/upload-artifact@v4
+        with:
+          name: dualboot-airdrop-rootfix-${{ inputs.os }}-${{ steps.refs.outputs.effective_page }}${{ inputs.ram == 'all' && '' || format('-{0}', inputs.ram) }}
+          retention-days: 7
+          if-no-files-found: error
+          path: dualboot-images/
