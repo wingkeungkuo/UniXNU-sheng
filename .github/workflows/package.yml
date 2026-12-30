@@ -414,7 +414,7 @@ jobs:
         run: |
           set -euo pipefail
           LLVM_PREFIX="$(brew --prefix llvm)"
-          make -C dualboot selector \
+          make -C dualboot/firmware/selector all \
             LLVM_BIN="$LLVM_PREFIX/bin" \
             AARCH64_CC="$LLVM_PREFIX/bin/clang"
           python3 dualboot/tools/build_dualboot_images.py \
