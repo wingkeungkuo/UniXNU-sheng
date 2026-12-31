@@ -189,6 +189,37 @@ static void test_row(void) {
   assert(n == sizeof small - 5 && small[n] == 0 && small[sizeof small - 4] == 'x');
 }
 
+static void test_charge_regulation_is_not_trap(void) {
+  struct thermal_level_state s;
+  struct thermal_level_ext_state ext;
+  struct thermal_level_ext_input in = {THERMAL_NONE, THERMAL_NONE, 0};
+  int32_t groups[THERMAL_GROUPS];
+  uint32_t samples = 0;
+
+  thermal_level_init(&s);
+  thermal_level_ext_init(&ext);
+  groups_set(groups, 40000, 40000, 40000, 40000);
+
+  assert(thermal_level_step_multi(&s, &ext, groups, 1, ++samples, &in) == THERMAL_LEVEL_NOMINAL);
+
+  /* BmThermalLevel 15 is the charger's own maximum regulation state, not a macOS trap. */
+  in.charger_level = 15;
+  assert(thermal_level_step_multi(&s, &ext, groups, 1, ++samples, &in) == THERMAL_LEVEL_HEAVY);
+  assert(thermal_level_iopm_warning(THERMAL_LEVEL_HEAVY) == 0);
+
+  /* Battery regulation at 48 C is likewise capped; only sustained 52 C admission sleeps. */
+  in.charger_level = THERMAL_NONE;
+  in.batt_mc = 48000;
+  assert(thermal_level_step_multi(&s, &ext, groups, 1, ++samples, &in) == THERMAL_LEVEL_HEAVY);
+
+  in.batt_mc = 52000;
+  in.now_ns = 0;
+  assert(thermal_level_step_multi(&s, &ext, groups, 1, ++samples, &in) == THERMAL_LEVEL_HEAVY);
+  in.now_ns = THERMAL_LEVEL_CRIT_HOLD_NS;
+  assert(thermal_level_step_multi(&s, &ext, groups, 1, ++samples, &in) == THERMAL_LEVEL_SLEEPING);
+  assert(thermal_level_iopm_warning(THERMAL_LEVEL_SLEEPING) == 110);
+}
+
 int main(void) {
   test_input();
   test_levels();
@@ -196,6 +227,7 @@ int main(void) {
   test_wire();
   test_use();
   test_row();
+  test_charge_regulation_is_not_trap();
   printf("thermallevel_host: ok\n");
   return 0;
 }

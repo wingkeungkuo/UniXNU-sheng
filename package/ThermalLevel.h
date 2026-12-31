@@ -228,8 +228,9 @@ static inline unsigned thermal_level_row(char *row, unsigned size, int state, co
 }
 
 /* Multi-source thermal fusion: extends CPU/GPU die readings with TSENS CPUSS/OTHER, battery pack
- * temperature (native_battery_stats[4], 0.01 C), and charger BmThermalLevel (native_charger_stats[10]),
- * plus sustained critical overtemp admission to THERMAL_LEVEL_SLEEPING (4) and IOPMrootDomain mapping. */
+ * temperature (native_battery_stats[4], 0.01 C), and charger BmThermalLevel (native_charger_stats[10]).
+ * Battery/charger regulation trips are charging throttling states, not macOS ThermalTrap events; they
+ * cap at Heavy unless the separate sustained critical admission reaches Sleeping (4). */
 enum {
     THERMAL_LEVEL_EXT_CPUSS = 0,
     THERMAL_LEVEL_EXT_OTHER = 1,
@@ -239,7 +240,10 @@ enum {
     THERMAL_LEVEL_SOC_CRIT_MC = 108000,
     THERMAL_LEVEL_SOC_CRIT_RESUME_MC = 105000,
     THERMAL_LEVEL_BATT_CRIT_MC = 52000,
-    THERMAL_LEVEL_BATT_CRIT_RESUME_MC = 50000
+    THERMAL_LEVEL_BATT_CRIT_RESUME_MC = 50000,
+    /* Charger JEITA/Bm levels and ordinary battery regulation are current-control inputs.
+     * Only sustained battery critical or SoC critical admission may request a system trap/sleep. */
+    THERMAL_LEVEL_CHARGE_REGULATION_MAX = THERMAL_LEVEL_HEAVY
 };
 #define THERMAL_LEVEL_CRIT_HOLD_NS UINT64_C(3000000000)
 
@@ -301,8 +305,9 @@ static inline uint32_t thermal_level_iopm_warning(unsigned level)
     }
 }
 
-/* Multi-source step: updates base CPU/GPU thermal_level_state plus CPUSS/OTHER/Battery/Charger fusion
- * and sustained critical overtemp (SoC >= 108 C or Battery >= 52 C for >= 3 s -> THERMAL_LEVEL_SLEEPING). */
+/* Multi-source step: updates base CPU/GPU thermal_level_state plus CPUSS/OTHER/Battery/Charger fusion.
+ * Ordinary battery/charger regulation is capped at Heavy; sustained critical overtemp
+ * (SoC >= 108 C or Battery >= 52 C for >= 3 s) still escalates to THERMAL_LEVEL_SLEEPING. */
 static inline unsigned thermal_level_step_multi(
     struct thermal_level_state *s,
     struct thermal_level_ext_state *ext,
@@ -331,8 +336,14 @@ static inline unsigned thermal_level_step_multi(
     ext->crossed[THERMAL_LEVEL_EXT_BATT] = (uint8_t)thermal_level_input(ext->crossed[THERMAL_LEVEL_EXT_BATT], batt_mc, thermal_level_batt_trips);
     ext->crossed[THERMAL_LEVEL_EXT_CHG] = (uint8_t)thermal_level_input(ext->crossed[THERMAL_LEVEL_EXT_CHG], chg_lvl, thermal_level_chg_trips);
 
-    for (unsigned i = 0; i < THERMAL_LEVEL_EXT_SOURCES; ++i)
-        if (ext->crossed[i] > level) level = ext->crossed[i];
+    for (unsigned i = 0; i < THERMAL_LEVEL_EXT_SOURCES; ++i) {
+        uint8_t reported = ext->crossed[i];
+        if ((i == THERMAL_LEVEL_EXT_BATT || i == THERMAL_LEVEL_EXT_CHG) &&
+            reported > THERMAL_LEVEL_CHARGE_REGULATION_MAX) {
+            reported = THERMAL_LEVEL_CHARGE_REGULATION_MAX;
+        }
+        if (reported > level) level = reported;
+    }
 
     int32_t soc_max_mc = THERMAL_NONE;
     if (soc_usable) {
