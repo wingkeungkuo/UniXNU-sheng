@@ -63,7 +63,7 @@ concurrency:
 
 jobs:
   package:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     timeout-minutes: 360
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
@@ -218,23 +218,52 @@ jobs:
           DEVELOPER_DIR="$XCODE_DEV" xcrun --sdk iphoneos --show-sdk-version
 
       - name: tools
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
         run: |
-          brew install dtc llvm lld cmake mtools ninja bison pkgconf rustup blacktop/tap/ipsw unifdef zstd openssl@3 glslang
-          LLVM_PREFIX=$(brew --prefix llvm)
-          LLD_PREFIX=$(brew --prefix lld)
-          BISON_PREFIX=$(brew --prefix bison)
-          # Keep Homebrew llvm OFF PATH so Xcode clang compiles XNU/macOS cleanly.
+          # Prebuilt osx-64 toolchains avoid hours-long Homebrew source builds on macos-26-intel.
+          mkdir -p "$(pwd)/mamba-bin"
+          curl -Ls https://micro.mamba.pm/api/micromamba/osx-64/latest | tar -xvj -C "$(pwd)/mamba-bin" --strip-components=1 bin/micromamba
+          MAMBA="$(pwd)/mamba-bin/micromamba"
+          HOST_TOOLS="$(pwd)/host-tools"
+          LLVM_PREFIX="$(pwd)/uefi-llvm"
+          "$MAMBA" create -y -q -p "$HOST_TOOLS" -c conda-forge --platform osx-64 dtc ninja bison zstd pkg-config openssl=3 glslang
+          "$MAMBA" create -y -q -p "$LLVM_PREFIX" -c conda-forge --platform osx-64 clang=20.1.8 llvm-tools=20.1.8 lld=20.1.8
+          curl -fsSL https://github.com/blacktop/ipsw/releases/download/v3.1.764/ipsw_3.1.764_macOS_universal.tar.gz | tar -xz -C "$HOST_TOOLS/bin" ipsw
+          chmod +x "$HOST_TOOLS/bin/ipsw"
+          brew install mtools unifdef
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --default-toolchain none
+          fi
+          # Expose llvm-* / lld* helpers on PATH and standard Homebrew prefixes without shadowing Xcode clang.
+          for p in "$LLVM_PREFIX"/bin/llvm-* "$LLVM_PREFIX"/bin/lld* "$LLVM_PREFIX"/bin/ld.lld "$LLVM_PREFIX"/bin/ld64.lld; do
+            [ -e "$p" ] && ln -sf "$p" "$HOST_TOOLS/bin/$(basename "$p")"
+          done
+          mkdir -p /usr/local/opt
+          ln -sfn "$LLVM_PREFIX" /usr/local/opt/llvm
+          ln -sfn "$LLVM_PREFIX" /usr/local/opt/lld
+          sudo mkdir -p /opt/homebrew/opt
+          sudo ln -sfn "$LLVM_PREFIX" /opt/homebrew/opt/llvm
+          sudo ln -sfn "$LLVM_PREFIX" /opt/homebrew/opt/lld
+          sudo ln -sfn "$HOST_TOOLS" /opt/homebrew/opt/openssl@3
+          export PATH="$HOST_TOOLS/bin:$HOME/.cargo/bin:$PATH"
+          # Keep uefi-llvm clang OFF PATH so Xcode clang compiles XNU/macOS cleanly.
           {
             echo "$HOME/.cargo/bin"
-            echo "$BISON_PREFIX/bin"
+            echo "$HOST_TOOLS/bin"
           } >> "$GITHUB_PATH"
           TOOLCHAIN_DIR="$(pwd)/uefi-toolchain"
           mkdir -p "$TOOLCHAIN_DIR"
           for name in clang llvm-lib llvm-rc llvm-nm llvm-objcopy; do
             ln -sf "$LLVM_PREFIX/bin/$name" "$TOOLCHAIN_DIR/$name"
           done
-          ln -sf "$LLD_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
+          ln -sf "$LLVM_PREFIX/bin/lld-link" "$TOOLCHAIN_DIR/lld-link"
           echo "CLANG_BIN=$TOOLCHAIN_DIR/" >> "$GITHUB_ENV"
+          echo "LLVM_BIN=$LLVM_PREFIX/bin" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_PATH=$HOST_TOOLS/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "OPENSSL_DIR=$HOST_TOOLS" >> "$GITHUB_ENV"
           echo "NATIVE_METAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
           echo "UNIXNU_NATIVEMETAL_DIR=$(pwd)/NativeMetal" >> "$GITHUB_ENV"
 
@@ -413,10 +442,10 @@ jobs:
           WORK_DIR: ${{ steps.refs.outputs.work_dir }}
         run: |
           set -euo pipefail
-          LLVM_PREFIX="$(brew --prefix llvm)"
+          test -n "${LLVM_BIN:-}"
           make -C dualboot/firmware/selector all \
-            LLVM_BIN="$LLVM_PREFIX/bin" \
-            AARCH64_CC="$LLVM_PREFIX/bin/clang"
+            LLVM_BIN="$LLVM_BIN" \
+            AARCH64_CC="$LLVM_BIN/clang"
           python3 dualboot/tools/build_dualboot_images.py \
             --boot-dir "$WORK_DIR/boot" \
             --stock-boot dualboot-inputs/stock-boot.img \
